@@ -6,12 +6,8 @@ import (
 	"fmt"
 )
 
-// CheckConfiguration discovers the staged devices and reads their lineups.
-// It never configures an engine, reads guide data, or reserves a tuner.
-//
-// The Devices editor sends only the endpoint being edited, so saved tuners
-// cannot fail its check. When a caller stages several enabled endpoints, a
-// failure names the endpoint by position.
+// CheckConfiguration checks staged endpoints without saving or reserving tuners.
+// The editor stages one endpoint; multi-endpoint failures identify its position.
 func CheckConfiguration(ctx context.Context, cfg Config) error {
 	cfg, err := cfg.Normalize()
 	if err != nil {

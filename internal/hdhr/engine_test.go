@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -252,7 +253,9 @@ func TestLargeGuideSurvivesRestartDuringUpstreamOutage(t *testing.T) {
 	if err = restored.Configure(cfg); err != nil {
 		t.Fatal(err)
 	}
-	_ = restored.Refresh(context.Background())
+	if err = restored.Refresh(context.Background()); err == nil {
+		t.Fatal("offline device refresh reported success")
+	}
 	snap := restored.Snapshot()
 	actual, _, readErr := restored.guideView.Coverage(context.Background(), 0)
 	if readErr != nil || actual != count {
@@ -260,5 +263,84 @@ func TestLargeGuideSurvivesRestartDuringUpstreamOutage(t *testing.T) {
 	}
 	if snap.Endpoints[0].ProgramCount != count || len(snap.Channels) != 1 {
 		t.Fatalf("cached guide lost after restart: %d programmes, %d channels", snap.Endpoints[0].ProgramCount, len(snap.Channels))
+	}
+}
+
+func TestConcurrentRefreshWaitsForDeviceResult(t *testing.T) {
+	for _, partial := range []bool{false, true} {
+		t.Run(fmt.Sprintf("partial=%t", partial), func(t *testing.T) {
+			entered, release := make(chan struct{}), make(chan struct{})
+			var releaseOnce sync.Once
+			unblock := func() { releaseOnce.Do(func() { close(release) }) }
+			var calls atomic.Int32
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				close(entered)
+				select {
+				case <-release:
+					w.WriteHeader(http.StatusServiceUnavailable)
+				case <-r.Context().Done():
+				}
+			}))
+			defer upstream.Close()
+			defer unblock()
+			e, err := NewEngine(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer e.Close()
+			cfg := Config{Endpoints: []Endpoint{{ID: "offline", URL: upstream.URL, GuideMode: "none"}}}
+			if partial {
+				good := testDevice(t, "working", 1, nil)
+				cfg.Endpoints = append(cfg.Endpoints, Endpoint{ID: "working", URL: good.URL, GuideMode: "none"})
+			}
+			if err = e.Configure(cfg); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			first := make(chan error, 1)
+			go func() { first <- e.Refresh(ctx) }()
+			select {
+			case <-entered:
+			case <-ctx.Done():
+				t.Fatal("refresh did not contact the device")
+			}
+			short, cancelShort := context.WithTimeout(ctx, 30*time.Millisecond)
+			defer cancelShort()
+			if err = e.Refresh(short); !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("waiting caller did not honor its deadline: %v", err)
+			}
+			second := make(chan error, 1)
+			go func() { second <- e.Refresh(ctx) }()
+			early := false
+			select {
+			case err = <-second:
+				early = true
+				t.Errorf("refresh returned before the device completed: %v", err)
+			case <-time.After(30 * time.Millisecond):
+			}
+			unblock()
+			if err = <-first; err == nil {
+				t.Error("device failure reported success")
+			}
+			if !early {
+				select {
+				case err = <-second:
+					if err == nil {
+						t.Error("coalesced caller lost the device failure")
+					}
+				case <-ctx.Done():
+					t.Fatal("coalesced refresh did not finish")
+				}
+			}
+			if calls.Load() != 1 {
+				t.Fatalf("overlapping callers ran %d device refreshes", calls.Load())
+			}
+			snap := e.Snapshot()
+			if snap.Refreshing || snap.Endpoints[0].Error == "" || (partial && len(snap.Channels) != 1) {
+				t.Fatalf("failure lost endpoint status or the healthy lineup: %+v", snap)
+			}
+		})
 	}
 }

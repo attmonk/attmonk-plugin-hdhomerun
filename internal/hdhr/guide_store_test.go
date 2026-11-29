@@ -77,8 +77,8 @@ func TestSQLiteGuideKeepsEndpointIdentityPriorityAndLastGoodData(t *testing.T) {
 		engine.devices[id] = state
 	}
 	engine.mu.Unlock()
-	if err = engine.Refresh(context.Background()); err != nil {
-		t.Fatal(err)
+	if err = engine.Refresh(context.Background()); err == nil {
+		t.Fatal("empty guide refresh reported success")
 	}
 	programs, err = engine.Programs(context.Background(), nil, now.Unix(), now.Add(time.Hour).Unix())
 	if err != nil || len(programs) != 2 || programs[0].Title != "First source" || programs[1].Title != "Updated second source" {

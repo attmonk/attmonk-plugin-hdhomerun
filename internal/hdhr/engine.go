@@ -113,9 +113,15 @@ type Stream struct {
 	Leased    bool   `json:"leased"`
 }
 
+type refreshRun struct {
+	done      chan struct{}
+	signature string
+	err       error
+}
+
 type Engine struct {
 	mu           sync.Mutex
-	refreshMu    sync.Mutex
+	refresh      *refreshRun
 	config       Config
 	signature    string
 	devices      map[string]deviceState
@@ -280,23 +286,64 @@ func (e *Engine) RefreshAsync() {
 	}()
 }
 func (e *Engine) Refresh(ctx context.Context) error {
-	ctx, cancel := context.WithCancel(ctx)
-	stop := context.AfterFunc(e.ctx, cancel)
-	defer func() { stop(); cancel() }()
-	if !e.refreshMu.TryLock() {
-		return nil
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		e.mu.Lock()
+		if e.closed {
+			e.mu.Unlock()
+			return errors.New("plugin is stopping")
+		}
+		run := e.refresh
+		if run == nil {
+			run = &refreshRun{done: make(chan struct{}), signature: e.signature}
+			e.refresh = run
+			e.refreshing = true
+			e.wg.Add(1)
+			go e.runRefresh(run)
+		}
+		e.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-run.done:
+			e.mu.Lock()
+			changed := e.signature != run.signature
+			e.mu.Unlock()
+			if !changed {
+				return run.err
+			}
+		}
 	}
-	defer e.refreshMu.Unlock()
+}
+
+func (e *Engine) runRefresh(run *refreshRun) {
+	defer e.wg.Done()
+	// Callers may stop waiting independently; shutdown and this budget own the work.
+	ctx, cancel := context.WithTimeout(e.ctx, 45*time.Second)
+	defer cancel()
+	err := e.refreshDevices(ctx, run.signature)
 	e.mu.Lock()
+	run.err = err
+	e.refresh = nil
+	e.refreshing = false
+	close(run.done)
+	e.mu.Unlock()
+}
+
+func (e *Engine) refreshDevices(ctx context.Context, signature string) error {
+	e.mu.Lock()
+	if e.signature != signature {
+		e.mu.Unlock()
+		return errors.New("configuration changed during refresh")
+	}
 	cfg := e.config
-	signature := e.signature
 	old := make(map[string]deviceState, len(e.devices))
 	for id, d := range e.devices {
 		old[id] = d
 	}
-	e.refreshing = true
 	e.mu.Unlock()
-	defer func() { e.mu.Lock(); e.refreshing = false; e.mu.Unlock() }()
 	states := make(map[string]deviceState, len(cfg.Endpoints))
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -438,7 +485,19 @@ func (e *Engine) Refresh(ctx context.Context) error {
 		return err
 	}
 
-	return nil
+	var failures []error
+	for _, endpoint := range cfg.Endpoints {
+		if !endpoint.IsEnabled() {
+			continue
+		}
+		d := states[endpoint.ID]
+		if d.Error != "" {
+			failures = append(failures, fmt.Errorf("%s: device refresh failed", endpoint.Name))
+		} else if d.GuideError != "" {
+			failures = append(failures, fmt.Errorf("%s: guide refresh failed; retained cached listings", endpoint.Name))
+		}
+	}
+	return errors.Join(failures...)
 }
 
 // XMLTV input is bounded at 256 MiB; its retained JSON includes additional
