@@ -20,6 +20,7 @@ import (
 	"time"
 
 	pluginv1 "github.com/Silo-Server/silo-plugin-sdk/pkg/pluginproto/silo/plugin/v1"
+	"github.com/Silo-Server/silo-plugin-sdk/pkg/pluginsdk/httproute"
 	"github.com/attmonk/attmonk-plugin-hdhomerun/internal/hdhr"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -81,11 +82,12 @@ func header(r *pluginv1.HandleHTTPRequest, key string) string {
 	return ""
 }
 func owner(r *pluginv1.HandleHTTPRequest) string {
-	uid := header(r, "X-Silo-User-Id")
-	if uid == "" {
+	_, signedIn := httproute.ViewerOf(r)
+	if !signedIn {
 		return ""
 	}
-	return uid + "/" + header(r, "X-Silo-Profile-Id")
+	// Keep the existing serialized owner key for leases and stored records.
+	return header(r, httproute.HeaderUserID) + "/" + header(r, httproute.HeaderProfileID)
 }
 func query(r *pluginv1.HandleHTTPRequest, k string) string {
 	v := r.GetQuery().AsMap()[k]

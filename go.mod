@@ -3,7 +3,7 @@ module github.com/attmonk/attmonk-plugin-hdhomerun
 go 1.26.0
 
 require (
-	github.com/Silo-Server/silo-plugin-sdk v0.35.0
+	github.com/Silo-Server/silo-plugin-sdk v0.36.0
 	github.com/attmonk/silo-plugins v0.1.19
 	golang.org/x/net v0.58.0
 	golang.org/x/text v0.41.0
