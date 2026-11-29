@@ -17,6 +17,8 @@ import (
 	publicmanifest "github.com/Silo-Server/silo-plugin-sdk/pkg/pluginsdk/manifest"
 	"github.com/attmonk/attmonk-plugin-hdhomerun/internal/hdhr"
 	htmlparser "golang.org/x/net/html"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -276,4 +278,45 @@ func serverAssetRequest(t *testing.T, server *Server, path string) *pluginv1.Han
 		t.Fatal(err)
 	}
 	return r
+}
+
+func TestScheduledRefreshAcceptsHostTaskKeys(t *testing.T) {
+	var device *httptest.Server
+	device = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/discover.json":
+			fmt.Fprint(w, `{"TunerCount":2}`)
+		case "/lineup.json":
+			json.NewEncoder(w).Encode([]map[string]any{{"GuideNumber": "7", "GuideName": "Local", "URL": device.URL + "/stream"}})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer device.Close()
+	for _, key := range []string{"hdhomerun-refresh", "plugin:42:hdhomerun-refresh", "plugin:42:other-refresh"} {
+		t.Run(key, func(t *testing.T) {
+			engine, err := hdhr.NewEngine(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer engine.Close()
+			if err := engine.Configure(hdhr.Config{Endpoints: []hdhr.Endpoint{{ID: "local", URL: device.URL}}}); err != nil {
+				t.Fatal(err)
+			}
+			server := &Server{Engine: engine}
+			result, err := server.Run(t.Context(), &pluginv1.RunScheduledTaskRequest{TaskKey: key})
+			if key == "plugin:42:other-refresh" {
+				if status.Code(err) != codes.NotFound {
+					t.Fatalf("unrelated task: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.GetOutput().AsMap()["channels"] != float64(1) || len(engine.Snapshot().Channels) != 1 {
+				t.Fatalf("scheduled refresh did not populate the lineup: %v", result)
+			}
+		})
+	}
 }

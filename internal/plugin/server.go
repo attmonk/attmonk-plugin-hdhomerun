@@ -316,7 +316,7 @@ func (s *Server) programs(ctx context.Context, r *pluginv1.HandleHTTPRequest) *p
 	return response(200, map[string]any{"programs": out})
 }
 func (s *Server) Run(ctx context.Context, r *pluginv1.RunScheduledTaskRequest) (*pluginv1.RunScheduledTaskResponse, error) {
-	if r.GetTaskKey() != "hdhomerun-refresh" {
+	if key := r.GetTaskKey(); key != "hdhomerun-refresh" && !strings.HasSuffix(key, ":hdhomerun-refresh") {
 		return nil, status.Error(codes.NotFound, "unknown task")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
