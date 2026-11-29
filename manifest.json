@@ -3,6 +3,7 @@
   "version": "0.6.2",
   "checksum": "__CHECKSUM__",
   "silo_api_version": "v1",
+  "stay_running": true,
   "supported_platforms": [
     {
       "os": "darwin",
@@ -28,7 +29,8 @@
       "type": "scheduled_task.v1",
       "id": "hdhomerun-refresh",
       "display_name": "Refresh HDHomeRun",
-      "description": "Refresh endpoint health, lineup, and guide when due."
+      "description": "Refresh endpoint health, lineup, and guide when due.",
+      "scheduled_task": {"default_trigger": {"type": "interval", "interval_ms": 300000}}
     }
   ],
   "http_routes": [

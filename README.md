@@ -114,3 +114,7 @@ go run ./cmd/dev -media-dir .tmp-media
 Builds produce Linux amd64, Linux arm64, and macOS arm64 binaries, checksums, manifests, and Silo upload ZIPs. The configured Release workflow uses attmonk shared release pipeline. No repository, release, or catalog entry is created by a local build.
 
 Protocol references: [HDHomeRun HTTP API](https://info.hdhomerun.com/info/http_api), [SiliconDust XMLTV](https://info.hdhomerun.com/info/dvr:xmltv), [Dispatcharr HDHR routes](https://github.com/Dispatcharr/Dispatcharr/blob/main/apps/hdhr/urls.py). See [verification](docs/verification.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
+
+## Runtime lifecycle
+
+Refresh scheduling is host-owned: the default interval is five minutes, and an administrator's task schedule takes precedence. Configure triggers the initial refresh. The plugin stays running so tuner leases and loopback streams survive idle periods; use the updated ATTMonk Silo host for these lifecycle fields.

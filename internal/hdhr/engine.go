@@ -185,11 +185,7 @@ func (e *Engine) background() {
 		case <-ticker.C:
 			e.mu.Lock()
 			e.expireLocked()
-			due := len(e.config.Endpoints) > 0 && time.Since(time.Unix(e.updatedAt, 0)) > 5*time.Minute
 			e.mu.Unlock()
-			if due {
-				e.RefreshAsync()
-			}
 		}
 	}
 }
