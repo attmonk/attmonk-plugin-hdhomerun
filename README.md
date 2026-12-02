@@ -1,7 +1,7 @@
 # HDHomeRun for Silo
 
 Live TV from physical or emulated HDHomeRun HTTP endpoints in the ATTMonk Silo
-fork. Built with Silo Plugin SDK v0.37.0 and the fork's `livetv/v1` contract.
+fork. Built with Silo Plugin SDK v0.38.0 and the fork's `livetv/v1` contract.
 Support belongs in this ATTMonk repository; upstream Silo does not support this
 integration.
 
